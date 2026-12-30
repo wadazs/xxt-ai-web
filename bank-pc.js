@@ -26,8 +26,26 @@
     entries: [],       // [{ nq, a }]
     map: new Map(),    // nq -> a
     count: 0,
+    builtinCount: 0,   // 内置题库题数（随脚本自带）
     enabled: true
   };
+
+  // 内置题库：放在 bank-builtin.js 里（已打进 app.js），打开页面就自带，不用手动导入
+  function getBuiltinItems() {
+    var out = [];
+    try {
+      var banks = window.__XXT_BUILTIN_BANKS__;
+      if (Array.isArray(banks)) {
+        for (var i = 0; i < banks.length; i++) {
+          var it = banks[i] && banks[i].items;
+          if (Array.isArray(it)) out = out.concat(it);
+        }
+      } else if (banks && Array.isArray(banks.items)) {
+        out = out.concat(banks.items);
+      }
+    } catch (e) {}
+    return out;
+  }
 
   // ------------------------------------------------------------------ 开关
 
@@ -228,17 +246,42 @@
   function applyData(data) {
     state.entries = [];
     state.map = new Map();
+    var pos = new Map(); // nq -> entries 下标
+    function put(q, a, override) {
+      var nq = norm(q);
+      if (!nq || !a.trim()) return false;
+      if (state.map.has(nq)) {
+        if (override) {
+          var idx = pos.get(nq);
+          if (idx !== undefined) state.entries[idx].a = a;
+          state.map.set(nq, a);
+        }
+        return false;
+      }
+      state.map.set(nq, a);
+      pos.set(nq, state.entries.length);
+      state.entries.push({ q: q, nq: nq, a: a });
+      return true;
+    }
+    // 1) 内置题库打底
+    var builtin = getBuiltinItems();
+    var bc = 0;
+    for (var bi = 0; bi < builtin.length; bi++) {
+      var bit = builtin[bi];
+      if (!bit) continue;
+      var bq = bit.q == null ? '' : String(bit.q);
+      var ba = bit.a == null ? '' : String(bit.a);
+      if (put(bq, ba, false)) bc++;
+    }
+    state.builtinCount = bc;
+    // 2) 自己导入的题库叠加（同名题覆盖内置答案）
     var items = (data && Array.isArray(data.items)) ? data.items : [];
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       if (!it) continue;
       var q = it.q == null ? '' : String(it.q);
       var a = it.a == null ? '' : String(it.a);
-      var nq = norm(q);
-      if (!nq || !a.trim()) continue;
-      if (state.map.has(nq)) continue;
-      state.map.set(nq, a);
-      state.entries.push({ q: q, nq: nq, a: a });
+      put(q, a, true);
     }
     state.count = state.entries.length;
     updateUi();
@@ -346,6 +389,22 @@
       }
       if (best && bestScore >= 0.88) {
         return { answer: convert(best.a, qd0), hit: 'fuzzy', score: bestScore };
+      }
+      // 包含匹配：页面题干带上了背景说明（或反过来题库题干更长），其中一段完整包含另一段时也算命中。
+      // 要求短的那段至少 10 个有效字符，避免太短的句子误伤。
+      var containBest = null;
+      var containScore = 0;
+      for (var k = 0; k < list.length; k++) {
+        var ek = list[k];
+        var shortS = ek.nq.length <= q.length ? ek.nq : q;
+        var longS = ek.nq.length <= q.length ? q : ek.nq;
+        if (shortS.length < 10) continue;
+        if (longS.indexOf(shortS) === -1) continue;
+        var sc2 = shortS.length / longS.length;
+        if (sc2 > containScore) { containScore = sc2; containBest = ek; }
+      }
+      if (containBest) {
+        return { answer: convert(containBest.a, qd0), hit: 'contains', score: containScore };
       }
       return null;
     }, function () { return null; });
@@ -707,9 +766,14 @@
 
   function updateUi() {
     if (!els.status) return;
-    els.status.textContent = state.count > 0
-      ? ('题库已就绪：共 ' + state.count + ' 题（命中题库直接作答，未命中自动问 AI）')
-      : '还没有导入题库。点下面「导入题库文件」选择自己的题库文件。';
+    if (state.count > 0) {
+      var b = state.builtinCount || 0;
+      var u = state.count - b;
+      var detail = b > 0 ? ('（内置 ' + b + ' 题' + (u > 0 ? ' + 自己导入 ' + u + ' 题' : '') + '；') : '（';
+      els.status.textContent = '题库已就绪：共 ' + state.count + ' 题' + detail + '命中题库直接作答，未命中自动问 AI）';
+    } else {
+      els.status.textContent = '还没有导入题库。点下面「导入题库文件」选择自己的题库文件。';
+    }
     els.status.style.color = state.count > 0 ? '#67c23a' : '#909399';
     if (els.enabled) els.enabled.checked = isEnabled();
   }
@@ -743,7 +807,7 @@
         +   '<div style="margin-top:10px;color:#909399;font-size:12px;border-top:1px dashed #e4e7ed;padding-top:8px">'
         +     '支持 <b>.xlsx / .csv / .tsv / .txt / .json</b>。默认「第 1 列 = 题目，第 2 列 = 答案」，表头（题目/答案）会自动跳过；可多次导入，自动合并去重。'
         +     '<br>选择题答案写 A / AB / A,B；判断题写 对 / 错 / √ / ×；填空题多空用 # 分隔。'
-        +     '<br>题库只存在浏览器里，不上传任何服务器。'
+        +     '<br>内置题库随脚本加载；自己导入的题库只存在浏览器里，不上传任何服务器。'
         +   '</div>'
         + '</div>';
       (document.body || document.documentElement).appendChild(panel);
@@ -786,9 +850,9 @@
         });
       });
       panel.querySelector('#xxt-bank-clear').addEventListener('click', function () {
-        if (!window.confirm('确定清空本地题库吗？（只清空本机浏览器里的题库，不影响你电脑上的原文件）')) return;
+        if (!window.confirm('确定清空自己导入的题库吗？（内置题库会保留，不影响你电脑上的原文件）')) return;
         clearBank().then(function () {
-          setMsg('题库已清空', '#67c23a');
+          setMsg(state.builtinCount ? ('已清空自己导入的题库，内置 ' + state.builtinCount + ' 题仍保留') : '题库已清空', '#67c23a');
         });
       });
 
