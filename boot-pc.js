@@ -82,13 +82,26 @@
     return false;
   }
 
-  function loadScript(src) {
+  // 静态资源版本号：站点内容更新时改这里，用户浏览器就会取到新文件；平时走 CDN 缓存，加载又快又稳
+  var VER = '20261230a';
+
+  function loadScript(src, retried) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement('script');
       s.src = src;
       s.async = false;
       s.onload = function () { resolve(src); };
-      s.onerror = function () { reject(new Error('加载失败: ' + src)); };
+      s.onerror = function () {
+        try { s.parentNode && s.parentNode.removeChild(s); } catch (e) {}
+        if (!retried) {
+          // 偶发失败（CDN 抖动、503、网络瞬断）自动重试一次，重试时绕过缓存
+          setTimeout(function () {
+            loadScript(src + (src.indexOf('?') === -1 ? '?' : '&') + 'r=' + Date.now(), true).then(resolve, reject);
+          }, 600);
+          return;
+        }
+        reject(new Error('加载失败: ' + src));
+      };
       (document.head || document.documentElement).appendChild(s);
     });
   }
@@ -109,7 +122,7 @@
     var failed = null;
     FILES.forEach(function (f) {
       chain = chain.then(function () {
-        return loadScript(BASE + f + '?t=' + Date.now()).catch(function (err) {
+        return loadScript(BASE + f + '?v=' + VER).catch(function (err) {
           failed = failed || err;
           loader.fails++;
         });

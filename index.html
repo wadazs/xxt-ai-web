@@ -115,7 +115,11 @@
 (function () {
   // 静态站根地址（本页面所在目录，结尾带 /）
   var base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
-  var code = "javascript:(function(){if(window.__XXT_PC_BOOTED__){if(window.__XXT_PC_BOOT__){try{window.__XXT_PC_BOOT__()}catch(e){}}return}var s=document.createElement('script');s.src='" + base + "boot-pc.js?t='+Date.now();s.onerror=function(){alert('脚本加载失败：'+s.src)};(document.head||document.documentElement).appendChild(s);})()";
+  var bmUrl = base + 'boot-pc.js';
+  var code = "javascript:(function(){if(window.__XXT_PC_BOOTED__){if(window.__XXT_PC_BOOT__){try{window.__XXT_PC_BOOT__()}catch(e){}}return}"
+    + "function go(n){var s=document.createElement('script');s.src='" + bmUrl + "'+(n?'?r='+Date.now():'');"
+    + "s.onerror=function(){try{s.parentNode&&s.parentNode.removeChild(s)}catch(e){}if(n<2){setTimeout(function(){go(n+1)},700)}else{alert('AI助手脚本没加载成功，请刷新学习通页面后再点一次书签。\\n'+s.src)}};"
+    + "(document.head||document.documentElement).appendChild(s)}go(0)})()";
 
   var bm = document.getElementById('bm');
   var ta = document.getElementById('code');
