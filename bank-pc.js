@@ -178,7 +178,7 @@
         fr.onload = function () { setTimeout(function () { fin(true); }, 30); };
         fr.onerror = function () { fin(false); };
         if (!fr.parentNode) (document.documentElement || document.body).appendChild(fr);
-        setTimeout(function () { fin(!!frameReady); }, 3500);
+        setTimeout(function () { fin(!!frameReady); }, 8000);
       } catch (e) {
         frameFailed = true;
         resolve(false);
@@ -196,7 +196,7 @@
         settled = true;
         window.removeEventListener('message', onMsg);
         reject(new Error('frame timeout'));
-      }, 4500);
+      }, 8000);
       function onMsg(ev) {
         var d = ev.data;
         if (!d || d.__xxtBank !== 1 || d.id !== id) return;
@@ -239,6 +239,38 @@
     updateUi();
   }
 
+  function readLocal() {
+    try {
+      var raw = localStorage.getItem(LS_ITEMS);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+
+  // 合并两份题库数据（前一份优先，后一份补空缺）
+  function mergeData(a, b) {
+    var out = { v: 1, time: Date.now(), items: [] };
+    var seen = {};
+    [a, b].forEach(function (d) {
+      var items = (d && Array.isArray(d.items)) ? d.items : [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it) continue;
+        var q = it.q == null ? '' : String(it.q);
+        var av = it.a == null ? '' : String(it.a);
+        var nq = norm(q);
+        if (!nq || !av.trim() || seen[nq]) continue;
+        seen[nq] = 1;
+        out.items.push({ q: q, a: av });
+      }
+    });
+    return out;
+  }
+
+  function lengthOf(d) {
+    return (d && Array.isArray(d.items)) ? d.items.length : 0;
+  }
+
   function loadFromStore() {
     if (state.loaded) return Promise.resolve();
     if (state.loading) return state.loading;
@@ -247,16 +279,17 @@
         ? frameCall('get').catch(function () { return null; })
         : Promise.resolve(null);
       return p.then(function (res) {
-        var data = null;
-        if (res && res.ok && res.data) data = res.data;
-        if (!data) {
-          try {
-            var raw = localStorage.getItem(LS_ITEMS);
-            if (raw) data = JSON.parse(raw);
-          } catch (e) {}
-        }
-        applyData(data);
+        var remote = (res && res.ok && res.data) ? res.data : null;
+        var local = readLocal();
+        var merged = mergeData(remote, local);
+        applyData(merged);
         state.loaded = true;
+        // 两边不一致（例如之前某次 iframe 超时只写进了本地）→ 回写补齐，避免「这次有、下次没了」
+        var n = merged.items.length;
+        if (n !== lengthOf(remote) || n !== lengthOf(local)) {
+          try { localStorage.setItem(LS_ITEMS, JSON.stringify(merged)); } catch (e) {}
+          if (ok && n !== lengthOf(remote)) frameCall('set', merged).catch(function () {});
+        }
       });
     });
     return state.loading;
@@ -264,20 +297,17 @@
 
   function saveItems(items) {
     var data = { v: 1, time: Date.now(), items: items };
+    // 本地必写一份（iframe 万一不可用/超时也不会丢数据）
+    var lsOk = true;
+    try { localStorage.setItem(LS_ITEMS, JSON.stringify(data)); } catch (e) { lsOk = false; }
     return ensureFrame().then(function (ok) {
       var p = ok ? frameCall('set', data).catch(function () { return null; }) : Promise.resolve(null);
       return p.then(function (res) {
         var savedRemote = !!(res && res.ok);
-        if (savedRemote) {
-          try { localStorage.removeItem(LS_ITEMS); } catch (e) {}
-        } else {
-          try {
-            localStorage.setItem(LS_ITEMS, JSON.stringify(data));
-          } catch (e) {
-            // localStorage 放不下：只保存在本次页面内存里
-            try { console.warn('[题库] 本地存储写入失败：' + e); } catch (e2) {}
-            return { saved: false, error: '浏览器存储空间不足，题库仅在本次页面有效（请确认 bank-frame.html 已随静态站一起上传）' };
-          }
+        if (!savedRemote && !lsOk) {
+          try { console.warn('[题库] 本地存储写入失败，仅本次页面有效'); } catch (e2) {}
+          applyData(data);
+          return { saved: false, error: '浏览器存储空间不足，题库仅在本次页面有效' };
         }
         applyData(data);
         return { saved: true, count: state.count };
