@@ -63,8 +63,18 @@
     getValue: function (key, def) {
       var k = String(key);
       var v = lsGet(k);
+      if (k === 'config') {
+        // 本地存的配置整块覆盖默认值会让「API Key / 地址 / 模型名」变空（老配置、只存了部分字段都会这样）。
+        // 这里改成「默认值打底 + 本地值覆盖」，缺哪个字段就补默认的（内置百炼 qwen-plus 不会丢）。
+        var base = makeDefaultConfig();
+        if (v && typeof v === 'object') {
+          for (var p in v) {
+            if (Object.prototype.hasOwnProperty.call(v, p)) base[p] = v[p];
+          }
+        }
+        return base;
+      }
       if (v !== undefined) return v;
-      if (k === 'config') return makeDefaultConfig();
       return def;
     },
 

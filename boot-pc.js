@@ -77,7 +77,7 @@
   }
 
   // 静态资源版本号：站点内容更新时改这里，用户浏览器就会取到新文件；平时走 CDN 缓存，加载又快又稳
-  var VER = '20261230c';
+  var VER = '20261230d';
 
   function loadScript(src, retried) {
     return new Promise(function (resolve, reject) {
