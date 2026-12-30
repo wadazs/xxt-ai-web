@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>XXT Bank Frame</title>
+</head>
+<body>
+<script>
+/*
+ * 题库共享存储（跑在静态站自己的域名下）。
+ * 学习通不同子域（mooc1 / mooc2-ans / exam-ans ...）的 localStorage 互不相通，
+ * 所以题库统一存在这里（IndexedDB），各页面通过 postMessage 读写同一份题库。
+ */
+(function () {
+  var DB = 'xxt_bank_host_store';
+  var ST = 'kv';
+  var KEY = 'bank_v1';
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      var req;
+      try { req = indexedDB.open(DB, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        try { if (!req.result.objectStoreNames.contains(ST)) req.result.createObjectStore(ST); } catch (e) {}
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  var dbp = (function () {
+    var p;
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB || typeof indexedDB.open !== 'function') {
+        p = Promise.reject(new Error('no indexedDB'));
+      } else {
+        p = openDb();
+      }
+    } catch (e) {
+      p = Promise.reject(e);
+    }
+    p.catch(function () {});   // 避免未处理的 Promise 拒绝（无 IndexedDB 的浏览器/隐私模式）
+    return p;
+  })();
+
+  function getVal() {
+    return dbp.then(function (db) {
+      return new Promise(function (resolve, reject) {
+        try {
+          var tx = db.transaction(ST, 'readonly');
+          var rq = tx.objectStore(ST).get(KEY);
+          rq.onsuccess = function () { resolve(rq.result || null); };
+          rq.onerror = function () { reject(rq.error); };
+        } catch (e) { reject(e); }
+      });
+    });
+  }
+
+  function setVal(v) {
+    return dbp.then(function (db) {
+      return new Promise(function (resolve, reject) {
+        try {
+          var tx = db.transaction(ST, 'readwrite');
+          var rq = tx.objectStore(ST).put(v, KEY);
+          rq.onsuccess = function () { resolve(true); };
+          rq.onerror = function () { reject(rq.error); };
+        } catch (e) { reject(e); }
+      });
+    });
+  }
+
+  function replyTo(src, id, res) {
+    try { src.postMessage({ __xxtBank: 1, id: id, res: res }, '*'); } catch (e) {}
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.__xxtBank !== 1 || !ev.source) return;
+    if (d.op === 'ping') { replyTo(ev.source, d.id, { ok: true, host: location.host }); return; }
+    if (d.op === 'get') {
+      getVal().then(function (v) {
+        replyTo(ev.source, d.id, { ok: true, data: v });
+      }, function (e) {
+        replyTo(ev.source, d.id, { ok: false, error: String(e) });
+      });
+      return;
+    }
+    if (d.op === 'set') {
+      setVal(d.payload || null).then(function () {
+        replyTo(ev.source, d.id, { ok: true });
+      }, function (e) {
+        replyTo(ev.source, d.id, { ok: false, error: String(e) });
+      });
+    }
+  });
+
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ __xxtBank: 1, id: 'ready' }, '*');
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
