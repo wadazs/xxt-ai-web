@@ -48,13 +48,7 @@
   window.__XXT_PC_BASE__ = BASE;
 
   var FILES = [
-    'lib/01-vue.js',
-    'lib/02-vue-demi.js',
-    'lib/03-element-plus-icons.js',
-    'lib/04-pinia.js',
-    'lib/05-element-plus.js',
-    'lib/06-md5.js',
-    'lib/07-jquery.js',
+    'lib/all.js',
     'gm-shim-pc.js',
     'element-plus.res.js',
     'bank-pc.js',
@@ -83,7 +77,7 @@
   }
 
   // 静态资源版本号：站点内容更新时改这里，用户浏览器就会取到新文件；平时走 CDN 缓存，加载又快又稳
-  var VER = '20261230a';
+  var VER = '20261230b';
 
   function loadScript(src, retried) {
     return new Promise(function (resolve, reject) {
