@@ -155,8 +155,12 @@
   var frameFailed = false;
   var frameSeq = 0;
 
+  var framePromise = null;
+
   function ensureFrame() {
-    return new Promise(function (resolve) {
+    // 并发调用共用同一个 Promise：避免同一次加载里重复设置 src（会让 iframe 请求被中断、看起来像报错）
+    if (framePromise) return framePromise;
+    framePromise = new Promise(function (resolve) {
       var base = window.__XXT_PC_BASE__ || '';
       var frameSrc = window.__XXT_BANK_FRAME_URL__ || (base ? base + 'bank-frame.html' : '');
       if (frameFailed || !frameSrc || window.__XXT_BANK_NO_FRAME__) { resolve(false); return; }
@@ -165,7 +169,7 @@
         var fr = frameEl || document.createElement('iframe');
         frameEl = fr;
         fr.id = 'xxt-bank-frame';
-        fr.src = frameSrc;
+        if (!fr.getAttribute('src')) fr.src = frameSrc;
         fr.style.cssText = 'display:none;width:0;height:0;border:0;position:absolute;left:-9999px';
         var done = false;
         function fin(ok) {
@@ -184,6 +188,7 @@
         resolve(false);
       }
     });
+    return framePromise;
   }
 
   function frameCall(op, payload) {
