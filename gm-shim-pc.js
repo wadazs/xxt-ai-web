@@ -163,4 +163,33 @@
   };
 
   window.__XXT_GM__ = GM;
+
+  // ------------------------------------------------------------------
+  // 去重：原脚本里有 2 个 Vue 应用各自渲染一个 id="csbutton" 的悬浮按钮，
+  // 位置完全重叠（一个能点、一个是死的）。这里把靠前的重复项隐藏，
+  // 只留最后一个（能打开面板的那个），避免出现「点不动」或视觉重影。
+  // ------------------------------------------------------------------
+  (function dedupeAiButton() {
+    function fix() {
+      try {
+        var list = document.querySelectorAll('#csbutton');
+        for (var i = 0; i < list.length - 1; i++) {
+          var el = list[i];
+          if (!el || el.__xxtHidden) continue;
+          el.__xxtHidden = true;
+          el.style.setProperty('display', 'none', 'important');
+          el.setAttribute('aria-hidden', 'true');
+          el.removeAttribute('id'); // 避免同 id 命中让 getElementById 抓到死按钮
+        }
+      } catch (e) {}
+    }
+    try {
+      var mo = new MutationObserver(function () { fix(); });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(fix, 800);
+      setTimeout(fix, 3000);
+    } catch (e) {
+      setTimeout(fix, 1500);
+    }
+  })();
 })();
